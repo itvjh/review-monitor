@@ -8,6 +8,8 @@ const aiFail = items.filter((r) => r.ai_ok === false).length;
 const dbFail = items.filter((r) => r.error).length;
 const now = new Date().toISOString();
 const errors = stats.errors.map((e) => ({ ...e, timestamp: now }));
+const languageFail = saved.filter(r => r.raw_data?.reply_language_error).length;
+if (languageFail) errors.push({ business: null, error_code: 'REPLY_LANGUAGE_MISMATCH', error_message: languageFail + ' review(s) saved without a draft: language check failed after one repair attempt. Regenerate the draft manually.', screenshot: null, timestamp: now });
 if (aiFail) errors.push({ business: null, error_code: 'AI_ERROR', error_message: aiFail + ' review(s) not analyzed; retried next run', screenshot: null, timestamp: now });
 if (dbFail) errors.push({ business: null, error_code: 'DATABASE_ERROR', error_message: dbFail + ' review(s) failed to save/check', screenshot: null, timestamp: now });
 const count = (f) => saved.filter(f).length;

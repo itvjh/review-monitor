@@ -3,6 +3,7 @@ const data = require('./controllers/dataController');
 const page = require('./controllers/pageController');
 const reply = require('./controllers/replyController');
 const crawl = require('./controllers/crawlController');
+const report = require('./controllers/reportController');
 const view = require('./views/render');
 const { HttpError } = require('./models/httpError');
 const access = require('./models/access');
@@ -14,6 +15,14 @@ const routes = {
   'GET /replies': page.file('replies.html'),
   'GET /crawl': page.file('crawl.html'),
   'GET /crawl.js': page.file('crawl.js'),
+  'GET /report': page.file('report.html'),
+  'GET /report.js': page.file('report.js'),
+  'GET /api/report': report.index,
+  'GET /api/report/reviews': report.reviews,
+  'GET /api/report/scan': report.scanStatus,
+  'GET /api/report/sync': report.syncStatus,
+  'POST /api/report/sync': report.sync,
+  'POST /api/report/scan': report.scan,
   'GET /api/crawl': crawl.index,
   'POST /api/crawl': crawl.start,
   'POST /api/crawl/stop': crawl.stop,

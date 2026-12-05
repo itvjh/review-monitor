@@ -1,4 +1,4 @@
-// DPAPI CurrentUser: encrypted outside the repository, readable by this Windows account only.
+// DPAPI CurrentUser: ciphertext in the Git-ignored collector/secrets folder; only this Windows account can decrypt it.
 const { execFile } = require('child_process');
 const path = require('path');
 const { CodedError } = require('./errors');

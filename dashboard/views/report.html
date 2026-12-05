@@ -1,0 +1,32 @@
+<!doctype html>
+<html lang="vi">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Báo cáo · Review Monitor</title>
+<link rel="stylesheet" href="/style.css">
+</head>
+<body>
+<header class="topbar"><div class="topbar-in">
+  <a class="brand" href="/">Review Monitor</a>
+  <nav class="nav" aria-label="Điều hướng chính"><a href="/">Cảnh báo</a><a href="/replies">Trả lời đánh giá</a><a href="/crawl">Chạy crawl</a><a href="/report" aria-current="page">Báo cáo</a></nav>
+  <span id="role" class="pill"></span>
+</div></header>
+<main class="page">
+  <div class="page-head">
+    <div><h1>Báo cáo đánh giá</h1><p class="sub">Đánh giá của khách trong khoảng thời gian đã chọn (kể cả bài đã trả lời) và 10 đánh giá gần nhất của từng cơ sở trên mỗi nền tảng.</p></div>
+    <div class="report-actions"><button class="btn" type="button" id="csv">Tải CSV</button><button class="btn" type="button" id="sync" hidden>Đồng bộ dashboard</button><button class="btn primary" type="button" id="scan" hidden>Quét bổ sung 30 ngày</button></div>
+  </div>
+  <div id="notice" aria-live="polite"></div>
+  <p class="meta" id="sync-status"></p>
+  <div class="report-bar toolbar">
+    <div class="segmented" id="days" role="group" aria-label="Khoảng thời gian"></div>
+    <div class="segmented platform-tabs" id="platforms" role="group" aria-label="Nền tảng"></div>
+    <select id="biz" aria-label="Cơ sở"><option value="">Tất cả cơ sở</option></select>
+  </div>
+  <div id="kpis" class="kpis"></div>
+  <div id="list" aria-live="polite"><div class="skeleton"></div></div>
+</main>
+<script src="/platforms.js"></script><script src="/common.js"></script><script src="/report.js"></script>
+</body>
+</html>

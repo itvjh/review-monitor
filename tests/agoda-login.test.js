@@ -2,19 +2,19 @@ const { test } = require('node:test');
 const assert = require('node:assert/strict');
 const { createLogin, loginPage } = require('../collector/models/agodaLogin');
 
-function fixture({ choices = 1, email = 'ops@example.com', renew = true, challenge = false, origin = 'https://accounts.google.com' } = {}) {
+function fixture({ choices = 1, email = 'ops@example.com', renew = true, challenge = false, origin = 'https://accounts.google.com', navigating = false, rememberFails = false, blankPopup = false } = {}) {
   let stage = 'choice', done = false, closed = false;
   const actions = [];
   const loc = (kind) => ({
     waitFor: async () => {},
     filter() { return this; },
-    count: async () => kind === 'choice' ? stage === 'choice' ? choices : 0 : kind === 'heading' ? stage === 'consent' && renew ? 1 : 0 : 1,
+    count: async () => { if (kind === 'choice' && navigating) { navigating = false; throw new Error('Execution context was destroyed'); } return kind === 'choice' ? stage === 'choice' ? choices : 0 : kind === 'heading' ? stage === 'consent' && renew ? 1 : 0 : 1; },
     innerText: async () => kind === 'body' ? challenge ? 'Enter verification code' : 'Google' : 'I T ' + email,
-    check: async () => actions.push('remember'),
+    check: async () => { actions.push('remember'); if (rememberFails) throw new Error('checkbox re-rendered'); },
     click: async () => { actions.push(kind); if (kind === 'choice') stage = 'consent'; if (kind === 'next') done = true; },
   });
   const popup = {
-    url: () => origin + '/signin/oauth/id', isClosed: () => closed,
+    url: () => { if (blankPopup) { blankPopup = false; return ''; } return origin + '/signin/oauth/id'; }, isClosed: () => closed,
     locator: s => loc(s === 'body' ? 'body' : 'choice'),
     getByRole: role => loc(role === 'link' ? 'choice' : role === 'heading' ? 'heading' : 'next'),
     close: async () => { closed = true; },
@@ -29,6 +29,12 @@ function fixture({ choices = 1, email = 'ops@example.com', renew = true, challen
 
 test('Agoda Google login chooses configured account and renews existing sign-in', async () => {
   const f = fixture();
+  assert.equal(await createLogin('ops@example.com')(f.page), true);
+  assert.deepEqual(f.actions, ['remember', 'google', 'choice', 'next']);
+});
+
+test('Agoda survives chooser navigation and an unstable keep-signed-in preference', async () => {
+  const f = fixture({ navigating: true, rememberFails: true, blankPopup: true });
   assert.equal(await createLogin('ops@example.com')(f.page), true);
   assert.deepEqual(f.actions, ['remember', 'google', 'choice', 'next']);
 });

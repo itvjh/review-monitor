@@ -7,6 +7,7 @@ const env = require('../config/env');
 
 const read = (dir, file) => fs.readFileSync(path.join(__dirname, dir, file), 'utf8').trim();
 const codeFile = (name, mode) => ({ jsCode: read('code', `${name}.js`), ...(mode ? { mode } : {}) });
+const languageCode = (name) => ({ jsCode: require('../lib/bundledReplyLanguage') + read('code', `${name}.js`), mode: 'runOnceForEachItem' });
 const REGISTRY = require('../config/platforms');
 const PLATFORMS = Object.fromEntries(Object.entries(REGISTRY).map(([id, p]) => [id, p.workflow]));
 const PLATFORM = process.argv[3] || 'google';
@@ -95,7 +96,7 @@ node('Browser: Read Reviews', 'httpRequest', 4.2, {
   url: `={{ ${CFG}.collectorUrl }}${P.reviews}`,
   sendBody: true,
   specifyBody: 'json',
-  jsonBody: `={{ { businesses: [$('Business Loop').item.json], limit: $('Business Loop').item.json.business_limit, stopAfterKnown: ${CFG}.stopAfterKnown, known: $json.known } }}`,
+  jsonBody: `={{ { businesses: [$('Business Loop').item.json], limit: $('Business Loop').item.json.business_limit, stopAfterKnown: ${CFG}.stopAfterKnown, known: $json.known${P.sinceDays ? `, since: $now.minus({ days: ${P.sinceDays} }).toISODate()` : ''} } }}`,
   options: { timeout: 900000 },
 }, retry);
 node('Flatten Reviews', 'code', 2, codeFile('flatten-reviews'), { alwaysOutputData: true });
@@ -118,8 +119,18 @@ node('AI Analysis', 'httpRequest', 4.2, {
   jsonBody: `={{ { systemInstruction: { parts: [{ text: ${CFG}.systemPrompt }] }, contents: [{ role: 'user', parts: [{ text: 'Business:\\n' + ${RL}.business_name + '\\n\\nRating:\\n' + ${RL}.rating + '/5\\n\\nReviewer:\\n' + ${REGISTRY[PLATFORM].noGuestName ? "'(withheld by the platform: never use any guest name)'" : `${RL}.reviewer_name`} + '\\n\\nReview:\\n' + (${RL}.review_text || '(no text)') + '\\n\\nExisting owner response:\\n' + (${RL}.owner_reply || '(none)') + '\\n\\nReturn according to the required JSON schema.' }] }], generationConfig: { responseMimeType: 'application/json', temperature: 0 } } }}`,
   options: { timeout: 60000 },
 }, { credentials: GEM, ...retry });
-node('Validate AI', 'code', 2, codeFile('validate-ai', 'runOnceForEachItem'));
+node('Validate AI', 'code', 2, languageCode('validate-ai'));
 node('AI OK?', 'if', 2.2, ifBool('$json.ai_ok === true'));
+node('Reply Repair Needed?', 'if', 2.2, ifBool('Boolean($json.reply_language_error)'));
+node('Reply Repair Pace', 'wait', 1.1, { amount: `={{ ${CFG}.aiDelaySeconds }}`, unit: 'seconds' });
+node('Repair Reply', 'httpRequest', 4.2, {
+  method: 'POST',
+  url: `=https://generativelanguage.googleapis.com/v1beta/models/{{ ${CFG}.geminiModel }}:generateContent`,
+  ...headerAuth, sendBody: true, specifyBody: 'json',
+  jsonBody: `={{ { systemInstruction: { parts: [{ text: ${CFG}.systemPrompt }] }, contents: [{ role: 'user', parts: [{ text: 'Rewrite the owner reply. MANDATORY language for every sentence, greeting and closing: ' + $json.language + '. Keep only proper names unchanged. Business: ' + $json.business_name + '. Reviewer: ' + ${REGISTRY[PLATFORM].noGuestName ? "'(withheld: never use a guest name)'" : '$json.reviewer_name'} + '. Original review and possible Google translation: ' + $json.review_text + '. The previous draft failed the language check. Return JSON with only reply_draft.' }] }], generationConfig: { responseMimeType: 'application/json', temperature: 0 } } }}`,
+  options: { timeout: 60000 },
+}, { credentials: GEM, ...cont });
+node('Validate Repaired Reply', 'code', 2, languageCode('validate-repaired-reply'));
 node('Save Review', 'httpRequest', 4.2, {
   method: 'POST',
   url: sbUrl('reviews?on_conflict=review_hash'),
@@ -127,7 +138,7 @@ node('Save Review', 'httpRequest', 4.2, {
   ...prefer('resolution=ignore-duplicates,return=representation'),
   sendBody: true,
   specifyBody: 'json',
-  jsonBody: "={{ { platform: $json.platform, business_id: $json.business_id, review_hash: $json.review_hash, external_review_id: $json.review_id || null, reviewer_name: $json.reviewer_name, rating: $json.rating, review_text: $json.review_text || '', review_date: $json.review_date || null, review_date_raw: $json.review_date_text || null, owner_reply: $json.owner_reply || null, has_owner_reply: !!$json.has_owner_reply, sentiment: $json.sentiment, sentiment_score: $json.sentiment_score, category: $json.category, priority: $json.priority, requires_attention: $json.requires_attention, summary: $json.summary, suggested_action: $json.suggested_action, language: $json.language, ai_confidence: $json.ai_confidence, reply_draft: $json.reply_draft || null, reply_status: ($json.reply_draft && !$json.has_owner_reply) ? 'pending' : null, raw_data: { source_locator: $json.source_locator || null, reply_allowed: $json.reply_allowed === undefined ? null : $json.reply_allowed, key_points: $json.key_points, source_score: $json.raw_score === undefined ? null : $json.raw_score }, collected_at: $json.collected_at, analyzed_at: $json.analyzed_at } }}",
+  jsonBody: "={{ { platform: $json.platform, business_id: $json.business_id, review_hash: $json.review_hash, external_review_id: $json.review_id || null, reviewer_name: $json.reviewer_name, rating: $json.rating, review_text: $json.review_text || '', review_date: $json.review_date || null, review_date_raw: $json.review_date_text || null, owner_reply: $json.owner_reply || null, has_owner_reply: !!$json.has_owner_reply, sentiment: $json.sentiment, sentiment_score: $json.sentiment_score, category: $json.category, priority: $json.priority, requires_attention: $json.requires_attention, summary: $json.summary, suggested_action: $json.suggested_action, language: $json.language, ai_confidence: $json.ai_confidence, reply_draft: $json.reply_draft || null, reply_status: ($json.reply_draft && !$json.has_owner_reply) ? 'pending' : null, raw_data: { reply_language_error: $json.reply_language_error || null, source_locator: $json.source_locator || null, reply_allowed: $json.reply_allowed === undefined ? null : $json.reply_allowed, key_points: $json.key_points, source_score: $json.raw_score === undefined ? null : $json.raw_score }, collected_at: $json.collected_at, analyzed_at: $json.analyzed_at } }}",
   options: {},
 }, { credentials: SB, alwaysOutputData: true, ...retry });
 
@@ -165,7 +176,9 @@ const links = [
   ['Is New?', 'AI Pace', 0], ['AI Pace', 'AI Analysis'], ['Is New?', 'Review Loop', 1],
   ['AI Analysis', 'Validate AI'],
   ['Validate AI', 'AI OK?'],
-  ['AI OK?', 'Save Review', 0], ['AI OK?', 'Review Loop', 1],
+  ['AI OK?', 'Reply Repair Needed?', 0], ['AI OK?', 'Review Loop', 1],
+  ['Reply Repair Needed?', 'Reply Repair Pace', 0], ['Reply Repair Needed?', 'Save Review', 1],
+  ['Reply Repair Pace', 'Repair Reply'], ['Repair Reply', 'Validate Repaired Reply'], ['Validate Repaired Reply', 'Save Review'],
   ['Save Review', 'Review Loop'],
   ['Run Summary', 'Save Run'],
 ];

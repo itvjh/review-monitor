@@ -2,9 +2,9 @@
 const env = require('../../config/env');
 
 // Transport errors ("fetch failed") happen occasionally: GET is retried, writes are not (a PATCH may have landed).
-async function request(method, query, body) {
+async function request(method, query, body, prefer = 'return=representation') {
   const headers = { apikey: env.SUPABASE_KEY };
-  if (body !== undefined) Object.assign(headers, { 'content-type': 'application/json', Prefer: 'return=representation' });
+  if (body !== undefined) Object.assign(headers, { 'content-type': 'application/json', Prefer: prefer });
   for (let i = 1; ; i++) {
     let r;
     try {
@@ -25,4 +25,6 @@ async function count(query) {
   return Number((r.headers.get('content-range') || '').split('/')[1]) || 0;
 }
 
-module.exports = { get: (query) => request('GET', query), patch: (query, body) => request('PATCH', query, body), count };
+module.exports = { get: (query) => request('GET', query), patch: (query, body) => request('PATCH', query, body),
+  // Inserts rows; rows whose unique key already exists are skipped (the reader may return a review a crawl saved meanwhile). -> how many were new.
+  insertNew: async (table, conflict, rows) => (rows.length ? (await request('POST', `${table}?on_conflict=${conflict}&select=id`, rows, 'resolution=ignore-duplicates,return=representation')).length : 0), count };

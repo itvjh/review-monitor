@@ -5,9 +5,28 @@ const path = require('path');
 const root = path.join(__dirname, '../..');
 const OUTPUT_LIMIT = 32 * 1024 * 1024;
 
-function resultOf(output, code) {
+function failureOf(output, stderr = '') {
+  // Failure output can include Config credentials. Return only fixed labels, never the raw error text.
+  const marker = output.indexOf('Execution error:');
+  if (marker >= 0) {
+    const start = output.indexOf('{', marker);
+    try {
+      const execution = JSON.parse(output.slice(start, output.lastIndexOf('}') + 1));
+      const result = execution.data?.resultData;
+      const node = result?.lastNodeExecuted;
+      const names = ['Validate AI', 'Validate Repaired Reply', 'AI Analysis', 'Repair Reply', 'Save Review', 'Save Run', 'Run Summary', 'Auth Summary', 'Browser: Get Businesses', 'Browser: Read Reviews', 'Known Review IDs', 'Flatten Reviews'];
+      if (names.includes(node)) return new Error(`n8n dừng tại bước "${node}". Xem lỗi của bước này trong Executions.`);
+    } catch (_) { /* fallback uses fixed messages only */ }
+  }
+  const logs = output + '\n' + stderr;
+  if (/EADDRINUSE|address already in use|port .*already in use/i.test(logs)) return new Error('n8n không khởi động được vì cổng chạy đang được sử dụng. Hãy chạy lại.');
+  if (/SQLITE_BUSY|database is locked/i.test(logs)) return new Error('Cơ sở dữ liệu n8n đang bận. Hãy chạy lại sau ít giây.');
+  return new Error('n8n không hoàn tất workflow. Kiểm tra trang Executions trong n8n; lỗi này chưa xác định là do phiên đăng nhập Chrome.');
+}
+
+function resultOf(output, code, stderr = '') {
   if (code !== 0 || !/^Execution was successful:\r?$/m.test(output)) {
-    throw new Error('n8n không hoàn tất workflow. Kiểm tra trang Executions trong n8n và phiên đăng nhập Chrome.');
+    throw failureOf(output, stderr);
   }
   // CLI emits its execution object after this marker; expose only the run summary, never node inputs.
   const marker = output.indexOf('Execution was successful:');
@@ -42,12 +61,14 @@ async function execute(workflowId, signal) {
   const port = await freePort();
   return new Promise((resolve, reject) => {
     const child = spawn('n8n', ['execute', '--id=' + workflowId], {
-      cwd: root, shell: true, windowsHide: true, stdio: ['ignore', 'pipe', 'ignore'],
+      cwd: root, shell: true, windowsHide: true, stdio: ['ignore', 'pipe', 'pipe'],
       env: { ...process.env, N8N_RUNNERS_BROKER_PORT: String(port) },
     });
-    let output = '', timedOut = false;
+    let output = '', stderr = '', timedOut = false;
     child.stdout.setEncoding('utf8');
     child.stdout.on('data', (text) => { if (output.length < OUTPUT_LIMIT) output += text.slice(0, OUTPUT_LIMIT - output.length); });
+    child.stderr.setEncoding('utf8');
+    child.stderr.on('data', (text) => { if (stderr.length < 65536) stderr += text.slice(0, 65536 - stderr.length); });
     const kill = () => {
       if (process.platform === 'win32' && child.pid) execFile('taskkill', ['/pid', String(child.pid), '/T', '/F'], { windowsHide: true }, () => {});
       else child.kill('SIGTERM');
@@ -59,7 +80,7 @@ async function execute(workflowId, signal) {
       clearTimeout(timer);
       if (signal?.aborted) return reject(new Error('Đã dừng.'));
       if (timedOut) return reject(new Error('Workflow vượt quá 60 phút và đã được dừng.'));
-      try { resolve(resultOf(output, code)); } catch (e) { reject(e); }
+      try { resolve(resultOf(output, code, stderr)); } catch (e) { reject(e); }
     });
   });
 }

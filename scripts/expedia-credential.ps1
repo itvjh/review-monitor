@@ -2,7 +2,9 @@ param([ValidateSet('save', 'load')][string]$Action)
 $ErrorActionPreference = 'Stop'
 try {
     Add-Type -AssemblyName System.Security
-    $vaultDir = Join-Path $env:LOCALAPPDATA 'ReviewMonitor\credentials'
+    # Use the shared project folder: desktop-app launchers may not see the user's private AppData vault.
+    # Only DPAPI ciphertext is stored here; this folder is excluded from Git.
+    $vaultDir = Join-Path (Split-Path -Parent $PSScriptRoot) 'collector\secrets'
     $vaultFile = Join-Path $vaultDir 'expedia.dpapi'
     $scope = [System.Security.Cryptography.DataProtectionScope]::CurrentUser
     if ($Action -eq 'save') {
@@ -10,12 +12,6 @@ try {
         $credential = $payload | ConvertFrom-Json
         if (-not $credential.username -or -not $credential.password) { throw 'Invalid credential' }
         [void][System.IO.Directory]::CreateDirectory($vaultDir)
-        $acl = New-Object System.Security.AccessControl.DirectorySecurity
-        $acl.SetAccessRuleProtection($true, $false)
-        $sid = [System.Security.Principal.WindowsIdentity]::GetCurrent().User
-        $rule = New-Object System.Security.AccessControl.FileSystemAccessRule($sid, 'FullControl', 'ContainerInherit,ObjectInherit', 'None', 'Allow')
-        $acl.AddAccessRule($rule)
-        Set-Acl -LiteralPath $vaultDir -AclObject $acl
         $plain = [System.Text.Encoding]::UTF8.GetBytes($payload)
         $encrypted = [System.Security.Cryptography.ProtectedData]::Protect($plain, $null, $scope)
         [System.IO.File]::WriteAllBytes($vaultFile, $encrypted)

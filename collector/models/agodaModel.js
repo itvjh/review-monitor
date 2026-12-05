@@ -124,7 +124,7 @@ exports.openReviews = async (page, propertyId) => {
 };
 
 // Up to `limit` reviews NOT in `known`, newest first; stops after `stopAfterKnown` known reviews in a row.
-async function readProperty(page, biz, { limit, stopAfterKnown, known }) {
+async function readProperty(page, biz, { limit, stopAfterKnown, known, since }) {
   const reviews = [];
   if (!(await exports.openReviews(page, biz.business_identifier))) return reviews;
   let knownRun = 0;
@@ -142,6 +142,8 @@ async function readProperty(page, biz, { limit, stopAfterKnown, known }) {
       const text = (await dialog.innerText()).normalize('NFC');
       await exports.closeDetails(page);
       const reviewed = (text.match(/Reviewed\s+([A-Za-z]+\s+\d{1,2},\s*\d{4})/) || [])[1];
+      // since (report scan): the list is newest first, so the first NEW review older than `since` ends the property
+      if (since && parseReviewedDate(reviewed) && parseReviewedDate(reviewed) < since) return reviews;
       reviews.push({
         ...review,
         reviewer_name: c.name + (c.country ? ` (${c.country})` : ''),
@@ -165,13 +167,13 @@ async function readProperty(page, biz, { limit, stopAfterKnown, known }) {
 }
 
 // One browser session: every property in turn. A failing property is reported in `errors` and does not stop the others.
-exports.read = async (page, { limit, stopAfterKnown = 10, known, businesses: supplied }) => {
+exports.read = async (page, { limit, stopAfterKnown = 10, known, businesses: supplied, since }) => {
   const knownSet = new Set(known);
   const businesses = supplied || await Directory.get('agoda', () => exports.listBusinesses(page));
   const reviews = [];
   const errors = [];
   for (const biz of businesses) {
-    try { reviews.push(...(await readProperty(page, biz, { limit, stopAfterKnown, known: knownSet }))); } catch (e) {
+    try { reviews.push(...(await readProperty(page, biz, { limit, stopAfterKnown, known: knownSet, since }))); } catch (e) {
       if (e.code === 'AUTH_REQUIRED') throw e; // blocked or logged out: stop everything, do not keep hitting the site
       errors.push({ business: biz.business_identifier, error_code: e.code || 'UNKNOWN_ERROR', error_message: `${biz.business_name}: ${clean(e.message)}` });
     }

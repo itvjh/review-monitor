@@ -46,11 +46,11 @@ async function complete(page, email, readCode = Mail.readCode, enabled = env.EXP
     for (let i = 0; i < 60; i++) {
       await page.waitForTimeout(500);
       const u = new URL(page.url());
-      if (u.origin === 'https://apps.expediapartnercentral.com' && /^\/(manageproperty|supply)\//i.test(u.pathname)) return true;
+      if (u.origin === 'https://apps.expediapartnercentral.com' && /^\/(manageproperty|supply|lodging\/multiproperty)\//i.test(u.pathname)) return true;
     }
     // Expedia can verify the cookie without leaving the MFA screen. Check the protected portal once,
     // rather than sending the code again or falsely reporting that verification failed.
-    await page.goto('https://apps.expediapartnercentral.com/manageproperty/ManageProperty', { waitUntil: 'domcontentloaded', timeout: 30000 });
+    await page.goto('https://apps.expediapartnercentral.com/manageproperty/ManageProperty.html', { waitUntil: 'domcontentloaded', timeout: 30000 });
     await page.locator('li a.landing-page').first().waitFor({ state: 'visible', timeout: 30000 });
     if (new URL(page.url()).origin === 'https://apps.expediapartnercentral.com') return true;
     throw new Error();

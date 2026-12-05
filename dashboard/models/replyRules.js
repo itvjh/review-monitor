@@ -1,5 +1,11 @@
 // Pure moderation rules (no I/O): which status changes are allowed and what a reply must not contain.
 const { HttpError } = require('./httpError');
+const language = require('../../lib/replyLanguage');
+exports.languageCheck = language.check;
+exports.languageWarnings = (row, text) => {
+  const result = language.check(row, text);
+  return result.ok ? [] : [{ level: 'error', message: result.message }];
+};
 
 const MAX_LEN = 4000; // Google caps owner replies at 4096 characters
 

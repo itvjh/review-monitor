@@ -36,9 +36,10 @@ exports.readCards = readCards;
 const FEED_TTL = 30 * 60 * 1000;
 let feed;
 exports.forgetFeed = () => { feed = undefined; };
-exports.hasFeed = () => Boolean(feed) && Date.now() - feed.at < FEED_TTL;
+// `since` (report scan) reads further back than the first page, so a feed is only reused for the same `since`.
+exports.hasFeed = (since) => Boolean(feed) && Date.now() - feed.at < FEED_TTL && feed.since === (since || '');
 
-async function loadFeed(page) {
+async function loadFeed(page, since) {
   await page.goto(SEL.reviewsUrl, { waitUntil: 'domcontentloaded' });
   try { await page.waitForSelector(SEL.card); } catch (e) {
     if (await isAuthPage(page)) throw new CodedError('AUTH_REQUIRED');
@@ -51,12 +52,22 @@ async function loadFeed(page) {
   if (cards.some((c) => !c.text)) { await page.waitForTimeout(3000); cards = await readCards(page); }
   const blank = cards.find((c) => !c.text);
   if (blank) throw new CodedError('SELECTOR_CHANGED', `review card without text ${blank.review_id}`);
+  // Report scan: keep paging (newest first, every location mixed) until the oldest card read is older than `since`.
+  for (let p = 1; since && p < 30; p++) {
+    const oldest = cards.length && normalizeDate(cards[cards.length - 1].date_text);
+    if (!oldest || oldest < since) break;
+    if (!await require('./googlePaging').next(page)) break;
+    const more = await readCards(page);
+    if (more.some((c) => !c.text)) throw new CodedError('SELECTOR_CHANGED', 'review card without text');
+    const seen = new Set(cards.map((c) => c.review_id));
+    cards = cards.concat(more.filter((c) => !seen.has(c.review_id)));
+  }
   return cards;
 }
 
-async function readProperty(page, { limit, known }, business) {
+async function readProperty(page, { limit, known, since }, business, present) {
   const knownSet = new Set(known);
-  if (!exports.hasFeed()) feed = { at: Date.now(), cards: await loadFeed(page) };
+  if (!exports.hasFeed(since)) feed = { at: Date.now(), since: since || '', cards: await loadFeed(page, since) };
   // Reviews already stored (known hashes) are skipped.
   const reviews = [];
   const seen = new Set();
@@ -66,6 +77,7 @@ async function readProperty(page, { limit, known }, business) {
     }
     if (seen.has(c.review_id) || c.business_identifier !== business.business_identifier) continue; // the feed mixes every location
     seen.add(c.review_id);
+    if (since && normalizeDate(c.date_text) && normalizeDate(c.date_text) < since) continue;
     const r = {
       review_id: c.review_id,
       business_identifier: c.business_identifier,
@@ -80,6 +92,7 @@ async function readProperty(page, { limit, known }, business) {
       review_url: `https://business.google.com/n/${c.business_identifier}/reviews`,
     };
     r.review_hash = hashReview(r);
+    if (since) present.push({ business_identifier: r.business_identifier, review_hash: r.review_hash, review_date: r.review_date });
     if (!knownSet.has(r.review_hash) && reviews.length < limit) reviews.push(r);
   }
   return { scanned: reviews.length, reviews };
@@ -87,11 +100,11 @@ async function readProperty(page, { limit, known }, business) {
 
 exports.read = async (page, opts) => {
   const businesses = opts.businesses || await Directory.get('google', () => require('./businessModel').list(page));
-  const reviews = [], errors = [];
+  const reviews = [], errors = [], present = [];
   for (const business of businesses) {
-    try { const out = await readProperty(page, opts, business); reviews.push(...out.reviews); }
+    try { const out = await readProperty(page, opts, business, present); reviews.push(...out.reviews); }
     catch (e) { if(e.code === 'AUTH_REQUIRED') throw e; errors.push({business: business.business_identifier, error_code: e.code || 'UNKNOWN_ERROR', error_message: e.message}); }
   }
   reviews.sort((a,b) => Directory.compareIds(a.business_identifier,b.business_identifier) || Directory.compareIds(a.review_id,b.review_id));
-  return {scanned: reviews.length, reviews, errors};
+  return { scanned: reviews.length, reviews, errors, seen: opts.since ? present : undefined };
 };

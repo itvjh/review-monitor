@@ -27,33 +27,6 @@ test('Traveloka identity survives formatting and reply changes but distinguishes
   assert.notEqual(id, identity('20057470', row));
   assert.notEqual(id, identity('20105109', { ...row, stay: '24 Oct - 26 Oct 2026' }));
 });
-// A page on the login form. filled: Chrome pre-filled the password. results: what each wait for "left /login" returns, in order
-// (login clicks first, then the Google sign-in). accounts: how many Google accounts the chooser offers.
-const loginPage = ({ path = '/vi-vn/login/', filled = true, buttons = 1, results = [true], google = true, accounts = 1 } = {}) => {
-  const page = { clicks: 0, google: 0, picked: 0, url: () => 'https://tera.traveloka.com' + path, waitForTimeout: async () => {},
-    locator: (sel) => sel.includes('data-identifier') ? { count: async () => accounts, click: async () => { page.picked++; } } : { first: () => ({ evaluate: async () => filled }) },
-    getByRole: () => ({ count: async () => buttons, click: async () => { page.clicks++; } }),
-    getByText: () => ({ first: () => ({ count: async () => (google ? 1 : 0), click: async () => { page.google++; } }) }),
-    context: () => ({ waitForEvent: async () => { throw new Error('no popup'); } }),
-    waitForURL: async () => { if (!results.shift()) throw new Error('timeout'); } };
-  return page;
-};
-test('Traveloka presses the login button only when Chrome pre-filled the password', async () => {
-  const ok = loginPage(); assert.equal(await Traveloka.autoLogin(ok), true); assert.equal(ok.clicks, 1); assert.equal(ok.google, 0);
-  for (const page of [loginPage({ path: '/vi-vn/user/property/' }), loginPage({ filled: false }), loginPage({ buttons: 2 })]) {
-    assert.equal(await Traveloka.autoLogin(page), false); assert.equal(page.clicks + page.google, 0);
-  }
-});
-test('Traveloka falls back to Sign in with Google after two failed login clicks, then stops for 10 minutes', async () => {
-  const viaGoogle = loginPage({ results: [false, false, true] });
-  assert.equal(await Traveloka.autoLogin(viaGoogle), true); assert.equal(viaGoogle.clicks, 2); assert.equal(viaGoogle.google, 1); assert.equal(viaGoogle.picked, 1);
-  const many = loginPage({ results: [true, false, false, false], accounts: 2 }); // second login click works here, so no Google
-  assert.equal(await Traveloka.autoLogin(many), true); assert.equal(many.google, 0);
-  const bad = loginPage({ results: [false, false, false] }); // nothing works: nobody is picked when two accounts are offered
-  bad.locator = ((l) => (sel) => sel.includes('data-identifier') ? { count: async () => 2, click: async () => { bad.picked++; } } : l(sel))(bad.locator);
-  assert.equal(await Traveloka.autoLogin(bad), false); assert.equal(bad.picked, 0);
-  const again = loginPage(); assert.equal(await Traveloka.autoLogin(again), false); assert.equal(again.clicks, 0);
-});
 test('Traveloka posting refuses ambiguous review identities before opening a form', async () => {
   const open = Traveloka.openReviews, cards = Traveloka.readCards;
   const row = { name: 'Guest', date: '26 Oct 2026', stay: '25 Oct - 26 Oct 2026', score: 9.1, text: 'Good' };

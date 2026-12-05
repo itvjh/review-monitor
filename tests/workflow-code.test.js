@@ -5,7 +5,7 @@ const path = require('path');
 
 const AsyncFunction = Object.getPrototypeOf(async function () {}).constructor;
 const code = (name) => fs.readFileSync(path.join(__dirname, '..', 'workflows', 'code', `${name}.js`), 'utf8');
-const run = (name, ctx) => new AsyncFunction('$', '$input', '$json', code(name))(ctx.$, ctx.$input, ctx.$json);
+const run = (name, ctx) => new AsyncFunction('$', '$input', '$json', 'ReplyLanguage', code(name))(ctx.$, ctx.$input, ctx.$json, require('../lib/replyLanguage'));
 const items = (...a) => a.map((json) => ({ json }));
 
 (async () => {
@@ -45,12 +45,12 @@ const items = (...a) => a.map((json) => ({ json }));
   assert.strictEqual(v.json.reply_draft, '');
   const locked = await run('validate-ai', { $: () => ({ item: { json: { ...review, reply_allowed: false } } }), $input: null, $json: gem(JSON.stringify({ sentiment: 'positive', priority: 'low', reply_draft: 'Must not generate for locked reviews' })) });
   assert.strictEqual(locked.json.reply_draft, '');
-  const withDraft = gem(JSON.stringify({ sentiment: 'positive', priority: 'low', reply_draft: '  Cảm ơn quý khách!  ' }));
+  const withDraft = gem(JSON.stringify({ sentiment: 'positive', priority: 'low', language: 'en', reply_draft: '  Thank you for your kind feedback. We look forward to welcoming you back soon.  ' }));
   assert.strictEqual((await run('validate-ai', { $: $2, $input: null, $json: withDraft })).json.reply_draft, ''); // 1-3 stars: no automatic draft
   const $three = () => ({ item: { json: { ...review, rating: 3 } } });
   assert.strictEqual((await run('validate-ai', { $: $three, $input: null, $json: withDraft })).json.reply_draft, '');
   const $four = () => ({ item: { json: { ...review, rating: 4 } } });
-  assert.strictEqual((await run('validate-ai', { $: $four, $input: null, $json: withDraft })).json.reply_draft, 'Cảm ơn quý khách!');
+  assert.strictEqual((await run('validate-ai', { $: $four, $input: null, $json: withDraft })).json.reply_draft, 'Thank you for your kind feedback. We look forward to welcoming you back soon.');
   const $replied = () => ({ item: { json: { ...review, has_owner_reply: true } } });
   assert.strictEqual((await run('validate-ai', { $: $replied, $input: null, $json: withDraft })).json.reply_draft, ''); // already answered: no draft
   assert.strictEqual((await run('validate-ai', { $: $2, $input: null, $json: gem('not json') })).json.ai_ok, false);

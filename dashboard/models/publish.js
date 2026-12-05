@@ -43,6 +43,8 @@ exports.publish = async (id) => {
     if (row.raw_data?.reply_allowed === false) throw new HttpError(409, 'Nền tảng không cho trả lời đánh giá này.');
     if (!AUTO_PLATFORMS.includes(row.platform)) throw new HttpError(409, 'Nền tảng này chưa hỗ trợ tự đăng. Hãy sao chép nội dung và đăng tay.');
     const text = (row.reply_final || '').trim();
+    const language = rules.languageCheck(row, text);
+    if (!language.ok) throw Object.assign(new HttpError(409, language.message), { stall: true });
     if (rules.hasError(rules.lint(text))) throw new HttpError(400, 'Nội dung đã duyệt không hợp lệ.');
     const biz = row.businesses && row.businesses.external_business_id;
     if (!biz || (NEEDS_REVIEW_ID.includes(row.platform) && !row.external_review_id)) throw new HttpError(409, 'Thiếu mã review hoặc cơ sở nên không thể tự đăng. Hãy đăng tay.');

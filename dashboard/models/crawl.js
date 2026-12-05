@@ -2,6 +2,7 @@ const { randomUUID } = require('crypto');
 const platforms = require('../../config/platforms');
 const { HttpError } = require('./httpError');
 const runner = require('./crawlRunner');
+const dashboardSync = require('./dashboardSync');
 
 function createQueue(execute = runner.execute) {
   const jobs = [];
@@ -29,6 +30,8 @@ function createQueue(execute = runner.execute) {
         running.delete(job.id);
         if (stopped.delete(job.id)) { job.status = 'stopped'; delete job.error; }
         job.finishedAt = new Date().toISOString();
+        require('./autoApprove').kick(); // clean drafts of the new reviews are approved and queued right away
+        dashboardSync.kick(); // the new reviews go to the VJH dashboard right away
       }
     } finally { draining = false; }
   }

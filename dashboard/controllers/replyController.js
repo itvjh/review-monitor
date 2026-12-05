@@ -15,7 +15,7 @@ const MAX_BULK = 100;
 const parse = (body) => { try { return JSON.parse(body || '{}'); } catch (e) { throw new HttpError(400, 'JSON không hợp lệ.'); } };
 const idOf = (input) => { if (!input || !UUID.test(String(input.id))) throw new HttpError(400, 'id không hợp lệ.'); return input.id; };
 const bizName = (r) => (r.businesses && r.businesses.business_name) || '';
-const shape = (r) => ({ ...r, text_parts: split(r.review_text), warnings: r.reply_draft ? rules.lint(r.reply_final || r.reply_draft, bizName(r)) : [] });
+const shape = (r) => ({ ...r, text_parts: split(r.review_text), warnings: r.reply_draft ? [...rules.lint(r.reply_final || r.reply_draft, bizName(r)), ...rules.languageWarnings(r, r.reply_final || r.reply_draft)] : [] });
 
 // The reply columns exist only after migrations 0002/0003: turn the raw database error into an instruction.
 const guarded = (fn) => async (...args) => {
@@ -53,8 +53,9 @@ exports.index = guarded(async (req, res, url) => {
 
 // POST /api/replies/lint {text} -> warnings (stateless, used while the moderator edits)
 exports.lint = async (req, res, url, body) => {
-  const { text } = parse(body);
-  view.json(res, 200, { warnings: rules.lint(typeof text === 'string' ? text : '') });
+  const input = parse(body), text = typeof input.text === 'string' ? input.text : '';
+  const row = input.id ? await Reply.find(idOf(input)) : null;
+  view.json(res, 200, { warnings: [...rules.lint(text), ...(row ? rules.languageWarnings(row, text) : [])] });
 };
 
 // POST /api/replies/action {id, action: approve|reject|reopen|posted|retry, text?}

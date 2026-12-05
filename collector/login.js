@@ -10,7 +10,7 @@ const SITES = {
   traveloka: ['https://tera.traveloka.com/vi-vn/user/property/', 'Sign in to Traveloka in Chrome.'],
   google: ['https://business.google.com/locations', 'Sign in to Google in the opened window, wait for your locations list, then close the window.'],
   tripadvisor: ['https://www.tripadvisor.com.vn/Owners', 'Sign in to Tripadvisor in the opened window, wait for your properties list, then close ALL Chrome windows.'],
-  expedia: ['https://apps.expediapartnercentral.com/manageproperty/ManageProperty', 'Sign in to Expedia Partner Central in Chrome.'],
+  expedia: ['https://apps.expediapartnercentral.com/lodging/multiproperty/MultiProperty.html', 'Sign in to Expedia Partner Central in Chrome.'],
   agoda: ['https://portal.agoda.com/', 'Sign in to Agoda in the opened window (including its verification code), wait for your properties, then close ALL Chrome windows.'],
 };
 const PLAIN = new Set(['tripadvisor', 'agoda']); // sites that reject a Playwright-launched Chrome at sign-in: use a plain Chrome on the same profile

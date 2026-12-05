@@ -62,6 +62,7 @@ function card(r) {
   meta.append(el('span', '', `${r.reviewer_name || 'Ẩn danh'} · ${r.review_date_raw || r.review_date || ''}`), el('span', 'chip', 'Ngôn ngữ khách: ' + lang));
   c.append(head, meta, reviewBody(r));
   if (low(r) && !r.has_owner_reply) c.append(el('div', 'warning warn', 'Đánh giá 1-3 sao: không tự động trả lời. Xem ở mục "Cần xử lý" trên trang Cảnh báo; chỉ duyệt từng bài sau khi đọc kỹ.'));
+  if (r.raw_data?.reply_language_error) c.append(el('div', 'warning warn', r.raw_data.reply_language_error));
 
   if (status === 'none') {
     if (r.raw_data?.reply_allowed === false) { c.append(el('p', 'meta', 'Nền tảng không hỗ trợ trả lời đánh giá này.')); return c; }
@@ -89,7 +90,7 @@ function card(r) {
   if (editable) {
     area.addEventListener('input', () => {
       clearTimeout(timer);
-      timer = setTimeout(async () => { try { warningsBox(warn, (await post('/api/replies/lint', { text: area.value })).warnings); } catch (e) {} }, 400);
+      timer = setTimeout(async () => { try { warningsBox(warn, (await post('/api/replies/lint', { id: r.id, text: area.value })).warnings); } catch (e) {} }, 400);
     });
   }
 

@@ -5,14 +5,16 @@
 //   autoReply             true = the posting queue may post approved replies there by itself
 //   noGuestName           true = the AI never sees the reviewer's name (the platform forbids names in replies)
 //   replyNote             (optional) a platform rule the AI must follow in replies, appended to the reply rules (workflow and "Tạo bản nháp")
-//   workflow              the n8n workflow generated for it (workflows/build.js): id, schedule (cron), collector routes, reviews per run
+//   workflow              the n8n workflow generated for it (workflows/build.js): id, schedule (cron), collector routes, reviews per run,
+//                         sinceDays (optional) = read back that many days instead of stopping at the first known reviews
 module.exports = {
   google: {
     name: 'Google', logo: '/logos/google.svg', color: '#1a63d6', tint: '#e7effc',
     login: 'npm run login', ownerUrl: 'https://business.google.com/reviews', autoReply: true,
     workflow: {
       id: 'gbpReviewMonitor1', name: 'Google Business Profile Review Monitor', file: 'google-reviews.json', cron: '0 9 * * *',
-      businesses: '/businesses', reviews: '/reviews', perRun: 30, perRunNote: 'newest reviews read per run, all businesses together',
+      businesses: '/businesses', reviews: '/reviews', perRun: 200, perRunNote: 'new reviews per run, all businesses together (about 20 each)',
+      sinceDays: 3, // read back 3 days of the all-locations feed, not only its first 50 rows: a busy store gets more than that between two runs
     },
   },
   tripadvisor: {
@@ -41,7 +43,7 @@ module.exports = {
   },
   expedia: {
     name: 'Expedia', logo: '/logos/expedia.svg', color: '#1a3d8f', tint: '#e5ebf8',
-    login: 'npm run login -- expedia', ownerUrl: 'https://apps.expediapartnercentral.com/manageproperty/ManageProperty', autoReply: true,
+    login: 'npm run login -- expedia', ownerUrl: 'https://apps.expediapartnercentral.com/lodging/multiproperty/MultiProperty.html', autoReply: true,
     noGuestName: true,
     replyNote: 'Expedia does not allow the name of the guest or any personal details in a reply. Never greet the guest by name and never use the reviewer name: start with "Dear valued guest," (Vietnamese "Kính gửi quý khách,") and ignore the greeting rule that asks for the guest name.',
     workflow: {

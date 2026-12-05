@@ -57,7 +57,7 @@ async function openRow(page, row) {
 }
 
 // Up to `limit` reviews NOT in `known`, newest first. The list is in time order, so after `stopAfterKnown` known rows in a row nothing newer can follow.
-async function readProperty(page, biz, { limit, stopAfterKnown, known }, problems) {
+async function readProperty(page, biz, { limit, stopAfterKnown, known, since, present }, problems) {
   const reviews = [];
   if (!(await Mc.openList(page, biz.business_identifier))) return reviews;
   const nthOf = new Map(); // identical reviews in one list: the top one keeps the plain key, the next ones get #2, #3...
@@ -70,7 +70,11 @@ async function readProperty(page, biz, { limit, stopAfterKnown, known }, problem
       const nth = (nthOf.get(base) || 0) + 1;
       nthOf.set(base, nth);
       const hash = nth === 1 ? base : contentHash({ ...key, nth });
-      if (known.has(hash)) { if (++knownRun >= stopAfterKnown) return reviews; continue; }
+      // since (report scan): newest first, so the first review older than `since` ends the property; every review before it is reported as seen
+      const listed = parseDate(row.date_text);
+      if (since && listed && listed < since) return reviews;
+      if (since) present.push({ business_identifier: biz.business_identifier, review_hash: hash, review_date: listed });
+      if (known.has(hash)) { if (++knownRun >= stopAfterKnown && !since) return reviews; continue; }
       knownRun = 0;
 
       const lines = await openRow(page, row);
@@ -81,6 +85,8 @@ async function readProperty(page, biz, { limit, stopAfterKnown, known }, problem
         continue;
       }
       const date_text = opened.date_text || row.date_text;
+      // since (report scan): the list is newest first, so the first NEW review older than `since` ends the property
+      if (since && parseDate(date_text) && parseDate(date_text) < since) return reviews;
       reviews.push({
         platform: 'tripadvisor',
         review_id: hash,
@@ -106,15 +112,15 @@ async function readProperty(page, biz, { limit, stopAfterKnown, known }, problem
 
 // One browser session: every property in turn, up to `limit` NEW reviews EACH. A failing property is reported in `errors`
 // and does not stop the others.
-exports.read = async (page, { limit, stopAfterKnown = 10, known, businesses: supplied }) => {
-  const knownSet = new Set(known);
+exports.read = async (page, { limit, stopAfterKnown = 10, known, businesses: supplied, since }) => {
+  const knownSet = new Set(known), present = [];
   const businesses = supplied || await Directory.get('tripadvisor', () => exports.listBusinesses(page));
   const reviews = [];
   const errors = [];
   for (const biz of businesses) {
     const problems = []; // reviews that could not be read completely: reported as REVIEWS_PARTIAL, not saved half-read
     try {
-      reviews.push(...(await readProperty(page, biz, { limit, stopAfterKnown, known: knownSet }, problems)));
+      reviews.push(...(await readProperty(page, biz, { limit, stopAfterKnown, known: knownSet, since, present }, problems)));
       for (const msg of problems) errors.push({ business: biz.business_identifier, error_code: 'REVIEWS_PARTIAL', error_message: msg });
     } catch (e) {
       if (e.code === 'AUTH_REQUIRED') throw e; // blocked or logged out: stop everything, do not keep hitting the site
@@ -123,5 +129,5 @@ exports.read = async (page, { limit, stopAfterKnown = 10, known, businesses: sup
     await pause(page);
   }
   reviews.sort((a,b) => Directory.compareIds(a.business_identifier,b.business_identifier) || Directory.compareIds(a.review_id || a.review_hash,b.review_id || b.review_hash));
-  return { scanned: reviews.length, reviews, errors };
+  return { scanned: reviews.length, reviews, errors, seen: since ? present : undefined };
 };

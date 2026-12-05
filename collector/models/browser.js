@@ -76,11 +76,14 @@ const settle = (page) => page.waitForLoadState('networkidle', { timeout: 8000 })
 const numOpt = (page, extra = '') => page.locator(`[role=option]${extra}:visible`).filter({ hasText: /^\d{2,3}$/ });
 
 exports.setMaxRows = async (page) => {
-  if (!(await page.locator(SEL.rowsBox).count())) return;
-  const current = numOpt(page, '[aria-selected=true]').first();
-  await current.scrollIntoViewIfNeeded();
-  await current.click();
-  await numOpt(page).last().click();
+  const box = page.locator(SEL.rowsBox).first();
+  if (!(await box.count())) return;
+  // Open THIS dropdown and pick its largest option: on the locations page a page-wide pick hit another list and stayed at 10 rows (11 locations).
+  await box.scrollIntoViewIfNeeded();
+  await box.click();
+  const options = box.locator('[role=option]').filter({ hasText: /^\d{2,3}$/ });
+  await page.waitForTimeout(500);
+  await options.last().click();
   await settle(page);
 };
 

@@ -4,6 +4,7 @@ const cooldown = require('./cooldown');
 const { visibleText } = require('./util');
 const { hashReview } = require('./reviewUtils');
 const { parseDate, identity, stars } = require('./travelokaParse');
+const { autoLogin, loginPage } = require('./travelokaLogin');
 const PROPERTY_URL = 'https://tera.traveloka.com/vi-vn/user/property/';
 const REVIEWS_URL = 'https://tera.traveloka.com/vi-vn/guest-review/';
 const PROPERTY_CARD = '[data-testid^="property-card-"]';
@@ -17,53 +18,17 @@ async function checkSession(page) {
     cooldown.trip('traveloka');
     throw new CodedError('AUTH_REQUIRED', 'Traveloka yêu cầu xác minh hoặc chặn truy cập. Hệ thống đã tạm dừng.');
   }
-  if (/login|sign-in|signin/i.test(new URL(page.url()).pathname) || await count(page.locator('input[type=password]'))) throw new CodedError('AUTH_REQUIRED', 'Đăng nhập Traveloka trong Chrome cá nhân: npm run login -- traveloka');
+  if (/login|sign-in|signin/i.test(new URL(page.url()).pathname) || await count(page.locator('input[type=password]'))) throw new CodedError('AUTH_REQUIRED', 'Đăng nhập Traveloka bằng Google trong Chrome riêng: npm run login -- traveloka');
 }
 exports.checkSession = checkSession;
-const LOGIN_PATH = /login|sign-in|signin/i;
-let loginFailedAt = 0; // a failed auto-login is not retried for 10 minutes: repeated wrong attempts can lock the account
-// A person looks at the page before every click: a random 1.5-4 s pause (page.waitForTimeout), never an instant click right after the page appears.
-const think = (page, min = 1500, max = 4000) => page.waitForTimeout(min + Math.floor(Math.random() * (max - min)));
-const leftLogin = (page, timeout) => page.waitForURL((url) => !LOGIN_PATH.test(url.pathname), { timeout }).then(() => true, () => false);
-// "Sign in with Google": the account chooser may open in a popup. An account is picked only when exactly one is offered; a password, 2-step prompt or captcha is left to the person.
-async function googleLogin(page) {
-  const google = page.getByText(/Sign in with Google/i).first();
-  if (!await google.count()) return false;
-  const popup = page.context().waitForEvent('page', { timeout: 5000 }).catch(() => null);
-  await think(page);
-  await google.click();
-  const target = await popup || page;
-  try {
-    const accounts = target.locator('[data-identifier]');
-    for (let i = 0; i < 20 && !await accounts.count() && LOGIN_PATH.test(new URL(page.url()).pathname); i++) await page.waitForTimeout(500);
-    if (await accounts.count() === 1) { await think(page, 1000, 2500); await accounts.click(); }
-  } catch { /* the popup closed by itself: the sign-in went through, or it did not and the check below says so */ }
-  return leftLogin(page, 30000);
-}
-// Login page with the password already filled in by Chrome's password manager: press "Đăng nhập" (twice at most), then "Sign in with Google". We never type or read credentials.
-async function autoLogin(page) {
-  if (!LOGIN_PATH.test(new URL(page.url()).pathname) || Date.now() - loginFailedAt < 10 * 60000) return false;
-  const password = page.locator('input[type=password]').first(), button = page.getByRole('button', { name: /^(Đăng nhập|Log ?in|Sign ?in)$/i });
-  const filled = () => password.evaluate((e) => e.value !== '' || e.matches(':-webkit-autofill')).catch(() => false);
-  for (let i = 0; i < 10 && !await filled(); i++) await page.waitForTimeout(500);
-  if (!await filled() || await button.count() !== 1) return false;
-  for (let attempt = 0; attempt < 2 && await button.count() === 1; attempt++) {
-    await think(page);
-    await button.click();
-    if (await leftLogin(page, 15000)) return true;
-  }
-  if (await googleLogin(page)) return true;
-  loginFailedAt = Date.now();
-  return false;
-}
 exports.autoLogin = autoLogin;
 async function openProperties(page) {
   cooldown.check('traveloka', 'Traveloka');
   await page.goto(PROPERTY_URL, { waitUntil: 'domcontentloaded' });
   const cards = page.locator(PROPERTY_CARD), password = page.locator('input[type=password]');
-  for (let i = 0; i < 60 && !await count(cards) && !await count(password); i++) await page.waitForTimeout(500); // cards or a login form, whichever comes first
+  for (let i = 0; i < 60 && !await count(cards) && !await count(password) && !loginPage(page.url()); i++) await page.waitForTimeout(500);
   if (await autoLogin(page)) await page.goto(PROPERTY_URL, { waitUntil: 'domcontentloaded' });
-  else if (await count(password)) await checkSession(page); // still on the login form: report it now instead of after 30 s
+  else if (loginPage(page.url()) || await count(password)) await checkSession(page);
   try { await cards.first().waitFor({ state: 'visible', timeout: 30000 }); }
   catch { await checkSession(page); throw new CodedError('SELECTOR_CHANGED', 'Không thấy danh sách cơ sở Traveloka.'); }
 }
@@ -190,8 +155,15 @@ exports.nextPage = async (page) => {
   }
   throw new CodedError('SELECTOR_CHANGED', 'Trang đánh giá Traveloka không chuyển sau khi bấm Next.');
 };
-exports.read = async (page, { limit, stopAfterKnown = 10, known, businesses: supplied }) => {
+// A button inside a review card, clicked from inside the page. Playwright's own click waits until the element is "stable", which these
+// cards never are (they keep re-rendering): "Xem câu trả lời" waited 30 s and failed every property whose newest reviews were all answered.
+const press = async (button) => {
+  if (await button.count() !== 1) throw new CodedError('SELECTOR_CHANGED', 'Không thấy đúng một nút trong thẻ đánh giá Traveloka.');
+  await button.evaluate((b) => b.click());
+};
+exports.read = async (page, { limit, stopAfterKnown = 10, known, businesses: supplied, since }) => {
   const businesses = supplied || await Directory.get('traveloka', () => exports.listBusinesses(page)), knownSet = new Set(known), reviews = [], errors = [];
+  const present = [];
   for (const biz of businesses) {
     try {
       if (!await exports.openReviews(page, biz.business_identifier)) continue;
@@ -201,20 +173,23 @@ exports.read = async (page, { limit, stopAfterKnown = 10, known, businesses: sup
           if (!row.name || !parseDate(row.date) || !(row.score > 0 && row.score <= 10)) throw new CodedError('SELECTOR_CHANGED', 'Thẻ Traveloka thiếu tên, ngày hoặc điểm.');
           const review_id = identity(biz.business_identifier, row), key = { platform: 'traveloka', business_identifier: biz.business_identifier, review_id };
           const review_hash = hashReview(key);
-          if (knownSet.has(review_hash)) { if (++knownRun >= stopAfterKnown) break property; continue; }
+          // since (report scan): newest first, so the first review older than `since` ends the property; every review before it is reported as seen
+          if (since && parseDate(row.date) < since) break property;
+          if (since) present.push({ business_identifier: biz.business_identifier, review_hash, review_date: parseDate(row.date) });
+          if (knownSet.has(review_hash)) { if (++knownRun >= stopAfterKnown && !since) break property; continue; }
           knownRun = 0;
           let nativeReviewId = null;
           if (row.allowed && !row.replied) {
             const card = page.locator(`[data-tvl-card="${row.index}"]`);
-            await card.getByRole('button', { name: 'Trả lời', exact: true }).click();
-            const name = await card.locator('textarea[name^="reply,"]').getAttribute('name');
+            await press(card.getByRole('button', { name: 'Trả lời', exact: true }));
+            const name = await card.locator('textarea[name^="reply,"]').getAttribute('name', { timeout: 10000 });
             nativeReviewId = (name.match(/^reply,(\d+)$/) || [])[1] || null;
-            await card.getByRole('button', { name: 'Huỷ', exact: true }).click();
+            await press(card.getByRole('button', { name: 'Huỷ', exact: true }));
             if (!nativeReviewId) throw new CodedError('SELECTOR_CHANGED', 'Không đọc được ID review gốc của Traveloka.');
           }
           if (row.replied) {
             const card = page.locator(`[data-tvl-card="${row.index}"]`), show = card.getByRole('button', { name: 'Xem câu trả lời', exact: true });
-            if (await show.count()) { await show.click(); row.reply = await card.locator('.reviewContent__partner__content').innerText(); }
+            if (await show.count()) { await press(show); row.reply = await card.locator('.reviewContent__partner__content').innerText({ timeout: 10000 }); }
           }
           await exports.verifyProperty(page, biz.business_identifier);
           reviews.push({ ...key, review_hash, source_locator: { property_id: biz.business_identifier, review_id, native_review_id: nativeReviewId, page: p, kind: nativeReviewId ? 'native' : 'content' }, reviewer_name: row.name, rating: stars(row.score), raw_score: row.score, review_text: row.text, review_date: parseDate(row.date), review_date_text: row.date, owner_reply: row.reply, has_owner_reply: row.replied, reply_allowed: row.allowed || row.replied, review_url: REVIEWS_URL });
@@ -230,5 +205,5 @@ exports.read = async (page, { limit, stopAfterKnown = 10, known, businesses: sup
     }
   }
   reviews.sort((a,b) => Directory.compareIds(a.business_identifier,b.business_identifier) || Directory.compareIds(a.review_id || a.review_hash,b.review_id || b.review_hash));
-  return { scanned: reviews.length, reviews, errors };
+  return { scanned: reviews.length, reviews, errors, seen: since ? present : undefined };
 };

@@ -41,6 +41,10 @@ test('execution results expose only numeric summary and fixed codes, never raw w
   assert.ok(!JSON.stringify(result).includes('private-key'));
   assert.throws(() => resultOf('Execution was NOT successful.\n', 0));
   assert.throws(() => resultOf('Execution was successful:\n{}', 1));
+  const failure = { data: { resultData: { lastNodeExecuted: 'Validate AI', error: { message: 'private-key' } } } };
+  assert.throws(() => resultOf('Execution error:\n' + JSON.stringify(failure), 1), e => e.message.includes('Validate AI') && !e.message.includes('private-key'));
+  assert.throws(() => resultOf('', 1, 'SQLITE_BUSY private-key'), e => e.message.includes('đang bận') && !e.message.includes('private-key'));
+  assert.throws(() => resultOf('', 1, 'EADDRINUSE private-key'), e => e.message.includes('cổng') && !e.message.includes('private-key'));
 });
 
 test('stop drops a waiting job and kills a running one without touching the others', async () => {

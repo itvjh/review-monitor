@@ -13,6 +13,16 @@ exports.status = async () => {
   } catch (e) { return { up: false, busy: false }; }
 };
 
+// Starts a fresh collector run: GET /businesses makes the collector forget the Google feed it read for an earlier crawl or scan.
+exports.freshRun = () => fetch(`${URL_BASE}/businesses`, { signal: AbortSignal.timeout(60000) }).then((r) => r.json()).catch(() => null);
+
+// Report scan: POST the platform's reviews route (config/platforms.js workflow.reviews) with one business and `since`. -> { status, reviews, errors }
+exports.readReviews = async (route, body) => {
+  const res = await fetch(`${URL_BASE}${route}`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body), signal: AbortSignal.timeout(20 * 60000) })
+    .catch((e) => { throw new HttpError(502, `Không nhận được phản hồi từ collector (${e.name}).`); });
+  return res.json();
+};
+
 // platform: 'google' (/reply) or any other registered platform (/<platform>/reply)
 exports.postReply = async (payload, platform = 'google') => {
   const res = await fetch(`${URL_BASE}${platform === 'google' ? '' : '/' + platform}/reply`, {
