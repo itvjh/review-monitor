@@ -13,7 +13,7 @@ const floor = r.rating <= 2 ? 2 : r.rating === 3 ? 1 : 0; // rating sets the min
 const priority = PRI[Math.max(PRI.indexOf(a.priority), floor)];
 const clamp = (n, lo, hi) => Math.max(lo, Math.min(hi, Number(n) || 0));
 const row = { ...r, language: a.language };
-const draft = r.has_owner_reply || r.reply_allowed === false || r.rating <= 3 ? '' : String(a.reply_draft || '').trim().slice(0, 3500);
+const draft = r.has_owner_reply || r.reply_allowed === false ? '' : String(a.reply_draft || '').trim().slice(0, 3500);
 const checked = draft ? ReplyLanguage.check(row, draft) : null;
 return { json: {
   ...r, ai_ok: true,
@@ -26,7 +26,7 @@ return { json: {
   key_points: Array.isArray(a.key_points) ? a.key_points.map(String) : [],
   suggested_action: String(a.suggested_action || ''),
   language: ReplyLanguage.target(row) || String(a.language || 'unknown'),
-  // 1-3 stars: no automatic reply, a person reads it from the alerts list; otherwise a human moderates the draft later
+  // 1-3 stars get a draft too, but it is never approved automatically (dashboard/models/autoApprove.js): a person reads and approves it
   reply_draft: checked && !checked.ok ? '' : draft,
   reply_language_error: checked && !checked.ok ? checked.message : null,
   ai_confidence: clamp(a.ai_confidence, 0, 1),

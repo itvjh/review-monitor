@@ -46,9 +46,9 @@ const items = (...a) => a.map((json) => ({ json }));
   const locked = await run('validate-ai', { $: () => ({ item: { json: { ...review, reply_allowed: false } } }), $input: null, $json: gem(JSON.stringify({ sentiment: 'positive', priority: 'low', reply_draft: 'Must not generate for locked reviews' })) });
   assert.strictEqual(locked.json.reply_draft, '');
   const withDraft = gem(JSON.stringify({ sentiment: 'positive', priority: 'low', language: 'en', reply_draft: '  Thank you for your kind feedback. We look forward to welcoming you back soon.  ' }));
-  assert.strictEqual((await run('validate-ai', { $: $2, $input: null, $json: withDraft })).json.reply_draft, ''); // 1-3 stars: no automatic draft
+  assert.strictEqual((await run('validate-ai', { $: $2, $input: null, $json: withDraft })).json.reply_draft, 'Thank you for your kind feedback. We look forward to welcoming you back soon.'); // 1-3 stars are drafted too; only the approval waits for a person
   const $three = () => ({ item: { json: { ...review, rating: 3 } } });
-  assert.strictEqual((await run('validate-ai', { $: $three, $input: null, $json: withDraft })).json.reply_draft, '');
+  assert.strictEqual((await run('validate-ai', { $: $three, $input: null, $json: withDraft })).json.reply_draft, 'Thank you for your kind feedback. We look forward to welcoming you back soon.');
   const $four = () => ({ item: { json: { ...review, rating: 4 } } });
   assert.strictEqual((await run('validate-ai', { $: $four, $input: null, $json: withDraft })).json.reply_draft, 'Thank you for your kind feedback. We look forward to welcoming you back soon.');
   const $replied = () => ({ item: { json: { ...review, has_owner_reply: true } } });

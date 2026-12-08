@@ -80,3 +80,11 @@ test('single/bulk approval and the publisher reject a mismatch before writing or
     assert.equal(touched, 0);
   } finally { Reply.find = saved.find; db.patch = saved.patch; collector.postReply = saved.post; env.REPLY_POSTING = saved.mode; }
 });
+
+// A Latin guest name inside a Korean greeting is not read as another language.
+{
+  const L = require('../lib/replyLanguage');
+  const row = { review_text: '좋은위치, 안락한 숙소. 가성비가 좋고 주변에 식당들도 많습니다', language: 'ko', reviewer_name: 'SEUNGWOO (South Korea)', businesses: { business_name: 'Vistara Quy Nhon Sea Hotel' } };
+  const reply = 'SEUNGWOO님, 안녕하세요.\n\n소중한 시간을 내어 리뷰를 남겨주셔서 진심으로 감사드립니다. 호텔의 위치와 청결 상태에 만족하셨다니 기쁩니다.\n\n다시 한번 감사드리며, 가까운 시일 내에 다시 모실 수 있기를 바랍니다.\n\n감사합니다.\nVistara Quy Nhon Sea Hotel 드림';
+  require('assert').strictEqual(L.check(row, reply).ok, true);
+}

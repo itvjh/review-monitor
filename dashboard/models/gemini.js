@@ -37,7 +37,7 @@ exports.draftReply = async (r) => {
   let text = await generate(prompt);
   let checked = language.check(r, text);
   if (!checked.ok) {
-    text = await generate(prompt + `\n\nThe previous attempt failed the independent language check (detected ${checked.detected}, required ${checked.expected}). Rewrite completely in the required language. Translate every sentence; keep only proper names unchanged.`);
+    text = await generate(prompt + `\n\nThe previous attempt failed the independent language check (detected ${checked.detected}, required ${checked.expected}). Rewrite completely in the required language. Translate every sentence, the greeting and the closing lines included (no "Dear", no "Thank you and best regards", no "Team"); keep only proper names unchanged.`);
     checked = language.check(r, text);
   }
   if (!checked.ok) throw new HttpError(422, checked.message);

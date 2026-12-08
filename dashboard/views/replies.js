@@ -19,7 +19,7 @@ const post = async (path, body) => {
 };
 const note = (text, bad) => { const m = $('msg'); m.replaceChildren(); if (text) m.append(el('div', bad ? 'banner' : 'banner ok', text)); };
 const hhmm = (iso) => new Date(iso).toLocaleTimeString('vi-VN', { hour: '2-digit', minute: '2-digit' });
-const low = (r) => r.rating <= 3; // 1-3 stars: never drafted or approved in bulk; a person handles it from the alerts list
+const low = (r) => r.rating <= 3; // 1-3 stars: drafted, but never approved automatically or in bulk; a person reads and approves each one
 const platOf = (r) => (PLATFORMS[r.platform] ? r.platform : 'google');
 
 function warningsBox(box, warnings) {
@@ -61,7 +61,7 @@ function card(r) {
   const meta = el('div', 'card-meta');
   meta.append(el('span', '', `${r.reviewer_name || 'Ẩn danh'} · ${r.review_date_raw || r.review_date || ''}`), el('span', 'chip', 'Ngôn ngữ khách: ' + lang));
   c.append(head, meta, reviewBody(r));
-  if (low(r) && !r.has_owner_reply) c.append(el('div', 'warning warn', 'Đánh giá 1-3 sao: không tự động trả lời. Xem ở mục "Cần xử lý" trên trang Cảnh báo; chỉ duyệt từng bài sau khi đọc kỹ.'));
+  if (low(r) && !r.has_owner_reply) c.append(el('div', 'warning warn', 'Đánh giá 1-3 sao: không tự động duyệt, hãy đọc kỹ bản nháp rồi duyệt. Xem ở mục "Cần xử lý" trên trang Cảnh báo; chỉ duyệt từng bài sau khi đọc kỹ.'));
   if (r.raw_data?.reply_language_error) c.append(el('div', 'warning warn', r.raw_data.reply_language_error));
 
   if (status === 'none') {
